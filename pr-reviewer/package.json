@@ -1,0 +1,14 @@
+{
+  "name": "claude-pr-reviewer",
+  "version": "1.0.0",
+  "description": "Claude Code agent that reviews PRs and posts structured comments",
+  "bin": {
+    "claude-review": "./claude-review.js"
+  },
+  "engines": {
+    "node": ">=16"
+  },
+  "dependencies": {
+    "gh": ">=2.0.0"
+  }
+}

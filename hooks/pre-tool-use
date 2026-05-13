@@ -1,0 +1,54 @@
+#!/bin/bash
+# Claude Code pre-tool-use hook: Block destructive bash commands
+# Place in ~/.claude/hooks/pre-tool-use
+
+BLOCKED_LOG="$HOME/.claude/hooks/blocked.log"
+
+BLOCKED_PATTERNS=(
+    "rm\s+-rf"
+    "DROP\s+TABLE"
+    "git\s+push\s+--force"
+    "TRUNCATE"
+    "DELETE\s+FROM\s+[^W]"
+)
+
+is_blocked() {
+    local cmd="$1"
+    for pattern in "${BLOCKED_PATTERNS[@]}"; do
+        if echo "$cmd" | grep -Ei "$pattern" > /dev/null 2>&1; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+log_blocked() {
+    local cmd="$1"
+    local project="$2"
+    local timestamp=$(date '+%Y-%m-%d %H:%M:%S')
+    echo "[$timestamp] BLOCKED: $cmd | Project: $project" >> "$BLOCKED_LOG"
+}
+
+get_project_path() {
+    git -C "${1:-.}" rev-parse --show-toplevel 2>/dev/null || echo "unknown"
+}
+
+TOOL_NAME="$1"
+TOOL_INPUT="$2"
+PROJECT_PATH=$(get_project_path)
+
+if [[ "$TOOL_NAME" == "Bash" ]] || [[ "$TOOL_NAME" == "bash" ]]; then
+    if is_blocked "$TOOL_INPUT"; then
+        log_blocked "$TOOL_INPUT" "$PROJECT_PATH"
+        echo "⛔ BLOCKED: This command is dangerous and has been blocked."
+        echo "⛔ Blocked pattern detected: $TOOL_INPUT"
+        echo "⛔ This attempt has been logged to $BLOCKED_LOG"
+        echo ""
+        echo "If you need to execute this command, you can:"
+        echo "1. Run it directly in your terminal (outside Claude Code)"
+        echo "2. Modify or remove the hook in ~/.claude/hooks/"
+        exit 1
+    fi
+fi
+
+exit 0
