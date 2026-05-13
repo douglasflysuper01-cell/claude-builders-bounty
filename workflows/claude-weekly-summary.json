@@ -1,0 +1,223 @@
+{
+  "name": "Claude Weekly Dev Summary",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 17,
+              "triggerAtMinute": 0,
+              "dayOfWeek": ["fri"]
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Weekly Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [100, 300]
+    },
+    {
+      "parameters": {
+        "url": "=https://api.github.com/repos/{{ $env.GITHUB_REPO }}/commits",
+        "options": {
+          "qs": {
+            "since": "{{ $vars.sinceDate }}",
+            "per_page": 50
+          }
+        }
+      },
+      "id": "fetch-commits",
+      "name": "Fetch Commits",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [300, 200]
+    },
+    {
+      "parameters": {
+        "url": "=https://api.github.com/repos/{{ $env.GITHUB_REPO }}/issues",
+        "options": {
+          "qs": {
+            "state": "closed",
+            "since": "{{ $vars.sinceDate }}",
+            "per_page": 30
+          }
+        }
+      },
+      "id": "fetch-closed-issues",
+      "name": "Fetch Closed Issues",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [300, 400]
+    },
+    {
+      "parameters": {
+        "url": "=https://api.github.com/repos/{{ $env.GITHUB_REPO }}/pulls",
+        "options": {
+          "qs": {
+            "state": "closed",
+            "per_page": 30
+          }
+        }
+      },
+      "id": "fetch-merged-prs",
+      "name": "Fetch Merged PRs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [300, 600]
+    },
+    {
+      "parameters": {
+        "jsCode": "const commits = $input.first().json;\nconst sinceDate = new Date();\nsinceDate.setDate(sinceDate.getDate() - 7);\n\nconst recentCommits = Array.isArray(commits) \n  ? commits.filter(c => new Date(c.commit.author.date) > sinceDate)\n  : [];\n\nreturn recentCommits.map(c => ({\n  sha: c.sha,\n  message: c.commit.message.split('\\n')[0],\n  author: c.commit.author.name,\n  date: c.commit.author.date\n}));"
+      },
+      "id": "process-commits",
+      "name": "Process Commits",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const issues = $input.first().json;\nconst sinceDate = new Date();\nsinceDate.setDate(sinceDate.getDate() - 7);\n\nconst recentIssues = Array.isArray(issues)\n  ? issues.filter(i => i.closed_at && new Date(i.closed_at) > sinceDate)\n  : [];\n\nreturn recentIssues.map(i => ({\n  number: i.number,\n  title: i.title,\n  url: i.html_url,\n  closed_at: i.closed_at\n}));"
+      },
+      "id": "process-issues",
+      "name": "Process Issues",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "const prs = $input.first().json;\nconst sinceDate = new Date();\nsinceDate.setDate(sinceDate.getDate() - 7);\n\nconst mergedPRs = Array.isArray(prs)\n  ? prs.filter(p => p.merged_at && new Date(p.merged_at) > sinceDate)\n  : [];\n\nreturn mergedPRs.map(p => ({\n  number: p.number,\n  title: p.title,\n  url: p.html_url,\n  author: p.user.login,\n  merged_at: p.merged_at\n}));"
+      },
+      "id": "process-prs",
+      "name": "Process PRs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 600]
+    },
+    {
+      "parameters": {
+        "jsCode": "const commits = $('Process Commits').all()[0].json;\nconst issues = $('Process Issues').all()[0].json;\nconst prs = $('Process PRs').all()[0].json;\n\nconst sinceDate = new Date();\nsinceDate.setDate(sinceDate.getDate() - 7);\n\nconst summary = {\n  period: `${sinceDate.toISOString().split('T')[0]} to ${new Date().toISOString().split('T')[0]}`,\n  commits_count: commits.length,\n  commits: commits.slice(0, 10),\n  issues_closed: issues.length,\n  issues: issues.slice(0, 10),\n  prs_merged: prs.length,\n  prs: prs.slice(0, 10)\n};\n\nreturn [{json: summary}];"
+      },
+      "id": "aggregate-data",
+      "name": "Aggregate Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [700, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-api-key",
+              "value": "={{ $env.ANTHROPIC_API_KEY }}"
+            },
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "claude-sonnet-4-20250514"
+            },
+            {
+              "name": "max_tokens",
+              "value": 1024
+            },
+            {
+              "name": "messages",
+              "value": "=[{\"role\": \"user\", \"content\": \"Generate a concise weekly developer summary in {{ $env.LANGUAGE }} from this data: {{ JSON.stringify($('Aggregate Data').first().json) }}. Format: ## Weekly Dev Summary\\n\\n### Commits ({{ $('Aggregate Data').first().json.commits_count }})\\n- List key commits\\n\\n### Closed Issues ({{ $('Aggregate Data').first().json.issues_closed }})\\n- List closed issues\\n\\n### Merged PRs ({{ $('Aggregate Data').first().json.prs_merged }})\\n- List merged PRs\\n\\nKeep it under 500 words.\"}]"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "claude-api",
+      "name": "Claude API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [900, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = $input.first().json;\nconst content = response.content[0].text;\n\nreturn [{ json: { summary: content } }];"
+      },
+      "id": "extract-summary",
+      "name": "Extract Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1100, 400]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.DISCORD_WEBHOOK }}",
+        "method": "POST",
+        "sendBody": true,
+        "bodyContentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"content\": \"{{ $('Extract Summary').first().json.summary }}\"\n}"
+      },
+      "id": "discord-notify",
+      "name": "Discord Notification",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1300, 400]
+    }
+  ],
+  "connections": {
+    "Weekly Schedule": {
+      "main": [[{"node": "Fetch Commits", "type": "main", "index": 0}]]
+    },
+    "Fetch Commits": {
+      "main": [[{"node": "Process Commits", "type": "main", "index": 0}]]
+    },
+    "Fetch Closed Issues": {
+      "main": [[{"node": "Process Issues", "type": "main", "index": 0}]]
+    },
+    "Fetch Merged PRs": {
+      "main": [[{"node": "Process PRs", "type": "main", "index": 0}]]
+    },
+    "Process Commits": {
+      "main": [[{"node": "Aggregate Data", "type": "main", "index": 0}]]
+    },
+    "Process Issues": {
+      "main": [[{"node": "Aggregate Data", "type": "main", "index": 0}]]
+    },
+    "Process PRs": {
+      "main": [[{"node": "Aggregate Data", "type": "main", "index": 0}]]
+    },
+    "Aggregate Data": {
+      "main": [[{"node": "Claude API", "type": "main", "index": 0}]]
+    },
+    "Claude API": {
+      "main": [[{"node": "Extract Summary", "type": "main", "index": 0}]]
+    },
+    "Extract Summary": {
+      "main": [[{"node": "Discord Notification", "type": "main", "index": 0}]]
+    }
+  },
+  "active": false,
+  "settings": {},
+  "id": "claude-weekly-summary",
+  "versionId": "1",
+  "createdAt": "2026-05-13T00:00:00.000Z",
+  "updatedAt": "2026-05-13T00:00:00.000Z"
+}
