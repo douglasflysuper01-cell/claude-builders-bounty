@@ -1,0 +1,37 @@
+#!/bin/bash
+name: PR Reviewer
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Claude Reviewer
+        run: |
+          npm install -g claude-pr-reviewer
+
+      - name: Get PR Information
+        run: |
+          gh pr view ${{ github.event.pull_request.number }} --json title,body,url
+
+      - name: Run Review
+        id: review
+        run: |
+          REVIEW=$(claude-review --pr ${{ github.event.pull_request.html_url }})
+          echo "review=$REVIEW" >> $GITHUB_OUTPUT
+
+      - name: Post Review Comment
+        uses: actions/github-script@v7
+        with:
+          script: |
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: process.env.REVIEW
+            })
